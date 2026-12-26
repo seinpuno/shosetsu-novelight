@@ -3,8 +3,6 @@
 local json = Require("dkjson")
 
 local baseURL = "https://novelight.net"
-
--- Blank lines between paragraphs
 local BLANK_LINES = 2
 
 local function trim(s)
@@ -255,7 +253,7 @@ return {
     imageURL = baseURL .. "/static/img/logo.png",
     hasSearch = true,
     isSearchIncrementing = true,
-    chapterType = ChapterType.String,
+    chapterType = ChapterType.STRING,
     startIndex = 1,
 
     listings = {
