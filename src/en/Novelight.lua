@@ -1,8 +1,11 @@
--- {"id":420951,"ver":"1.0.5","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.0.6","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
 local baseURL = "https://novelight.net"
+
+-- Number of blank lines between paragraphs (increase for more spacing)
+local BLANK_LINES = 2
 
 local function shrinkURL(url)
     return (url:gsub("^https?://novelight%.net", ""))
@@ -61,7 +64,9 @@ end
 local ORDERINGS = { [1] = "", [2] = "-count_chapters", [3] = "-time_update", [4] = "-rating" }
 local ORDER_KEY = 100
 
-local PARA_STYLE = "margin:0 0 2.6em 0;line-height:2.4;"
+local function escapeHtml(s)
+    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
 
 return {
     id = 420951,
@@ -153,27 +158,27 @@ return {
         local frag = fetchFragment(ajax, url, { "content", "html", "data" })
         local content = frag:selectFirst(".chapter-text") or frag:selectFirst("body")
         content:select("div.advertisment"):remove()
+
+        local gap = string.rep("<br>", BLANK_LINES)
+        local out = {}
+
         local ps = content:select("p")
         if ps:size() > 0 then
             for i = 0, ps:size() - 1 do
-                local p = ps:get(i)
-                if p:text():gsub("%s", "") == "" then
-                    p:remove()
-                else
-                    p:attr("style", PARA_STYLE)
+                local text = ps:get(i):text()
+                if text:gsub("%s", "") ~= "" then
+                    out[#out + 1] = "<p>" .. escapeHtml(text) .. "</p>" .. gap
                 end
             end
-            content = Document(tostring(content))
         else
             local h = content:html():gsub("%s*<br%s*/?>%s*", "\n")
-            local out = {}
             for line in h:gmatch("[^\n]+") do
                 if line:gsub("%s", "") ~= "" then
-                    out[#out + 1] = '<p style="' .. PARA_STYLE .. '">' .. line .. "</p>"
+                    out[#out + 1] = "<p>" .. line .. "</p>" .. gap
                 end
             end
-            content = Document("<div>" .. table.concat(out) .. "</div>")
         end
-        return pageOfElem(content, true)
+
+        return pageOfElem(Document("<div>" .. table.concat(out) .. "</div>"), true)
     end,
 }
