@@ -1,0 +1,17 @@
+{
+  "libraries": [],
+  "scripts": [
+    {
+      "id": 420951,
+      "name": "Novelight",
+      "fileName": "Novelight",
+      "imageURL": "https://novelight.net/static/img/logo.png",
+      "lang": "en",
+      "ver": "1.0.0",
+      "libVer": "1.0.0",
+      "md5": "e838ec480bdbb80ea350a61f51f2f455",
+      "type": "LuaScript"
+    }
+  ],
+  "styles": []
+}
