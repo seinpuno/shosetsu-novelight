@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.0.0","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.0.1","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -23,6 +23,20 @@ local function ajaxHeaders(referer)
         :add("Referer", referer)
         :add("x-requested-with", "XMLHttpRequest")
         :build()
+end
+
+local function fetchFragment(ajax, referer, keys)
+    local body = Request(GET(ajax, ajaxHeaders(referer))):body():string()
+    local ok, data = pcall(json.decode, body)
+    if ok and type(data) == "table" then
+        for _, k in ipairs(keys) do
+            if type(data[k]) == "string" then return Document(data[k]) end
+        end
+        for _, v in pairs(data) do
+            if type(v) == "string" and v:find("<") then return Document(v) end
+        end
+    end
+    return Document(body)
 end
 
 local function parseListing(doc)
@@ -91,8 +105,9 @@ return {
         if loadChapters then
             local scripts = table.concat(map(doc:select("body > script"),
                 function(e) return e:html() end), "\n")
-            local bookId = scripts:match('const BOOK_ID = "(%d+)"')
-            local csrf = scripts:match('window%.CSRF_TOKEN = "(%w+)"')
+            local bookId = scripts:match('BOOK_ID%s*=%s*["\']?(%d+)')
+            local csrf = scripts:match('CSRF_TOKEN%s*=%s*["\']([%w%-_]+)["\']')
+            if not bookId or not csrf then error("Could not read BOOK_ID/CSRF token") end
 
             local pages = map(doc:select("select#select-pagination-chapter > option"),
                 function(o) return o:attr("value") end)
@@ -102,9 +117,8 @@ return {
             for i = #pages, 1, -1 do
                 local ajax = baseURL .. "/book/ajax/chapter-pagination?csrfmiddlewaretoken=" .. csrf
                     .. "&book_id=" .. bookId .. "&page=" .. pages[i]
-                local res = Request(GET(ajax, ajaxHeaders(url)))
-                local data = json.decode(res:body():string())
-                local links = Jsoup.parse(data.html):select("a[href^='/book/chapter/']")
+                local frag = fetchFragment(ajax, url, { "html", "content", "data" })
+                local links = frag:select("a[href^='/book/chapter/']")
                 for j = links:size() - 1, 0, -1 do
                     local a = links:get(j)
                     if not a:selectFirst(".chapter-info .cost") then
@@ -127,9 +141,8 @@ return {
     getPassage = function(chapterURL)
         local url = expandURL(chapterURL)
         local ajax = url:gsub("/chapter", "/ajax/read-chapter", 1)
-        local res = Request(GET(ajax, ajaxHeaders(url)))
-        local data = json.decode(res:body():string())
-        local content = Jsoup.parse(data.content):selectFirst(".chapter-text")
+        local frag = fetchFragment(ajax, url, { "content", "html", "data" })
+        local content = frag:selectFirst(".chapter-text") or frag:selectFirst("body")
         content:select("div.advertisment"):remove()
         return pageOfElem(content, true)
     end,
