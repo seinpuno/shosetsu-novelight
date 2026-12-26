@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.2.0","libVer":"1.0.0","author":"slimeypuno","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.2.1","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -66,10 +66,6 @@ local function pickCover(container)
         end
     end
     return ""
-end
-
-local function escapeHtml(s)
-    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
 local function ajaxHeaders(referer)
@@ -234,27 +230,22 @@ local function getPassage(chapterURL)
 
     content:select("script, style, noscript, iframe, svg, button, form, input, div.advertisment, .ads"):remove()
 
-    local gap = string.rep("<br>", BLANK_LINES)
-    local out = {}
-
+    local paras = {}
     local ps = content:select("p")
     if ps:size() > 0 then
         for i = 0, ps:size() - 1 do
             local text = trim(ps:get(i):text())
-            if text ~= "" then
-                out[#out + 1] = "<p>" .. escapeHtml(text) .. "</p>" .. gap
-            end
+            if text ~= "" then paras[#paras + 1] = text end
         end
     else
         local h = content:html():gsub("%s*<br%s*/?>%s*", "\n")
         for line in h:gmatch("[^\n]+") do
-            if trim(line) ~= "" then
-                out[#out + 1] = "<p>" .. line .. "</p>" .. gap
-            end
+            local text = trim(Document(line):text())
+            if text ~= "" then paras[#paras + 1] = text end
         end
     end
 
-    return pageOfElem(Document("<div>" .. table.concat(out) .. "</div>"), true)
+    return table.concat(paras, string.rep("\n", BLANK_LINES + 1))
 end
 
 return {
@@ -264,7 +255,7 @@ return {
     imageURL = baseURL .. "/static/img/logo.png",
     hasSearch = true,
     isSearchIncrementing = true,
-    chapterType = ChapterType.HTML,
+    chapterType = ChapterType.String,
     startIndex = 1,
 
     listings = {
