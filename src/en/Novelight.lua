@@ -1,23 +1,75 @@
--- {"id":420951,"ver":"1.0.6","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.2.0","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
 local baseURL = "https://novelight.net"
 
--- Number of blank lines between paragraphs (increase for more spacing)
+-- Blank lines between paragraphs
 local BLANK_LINES = 2
 
+local function trim(s)
+    if not s then return "" end
+    return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function urlEncode(str)
+    if not str then return "" end
+    str = tostring(str):gsub("\n", "\r\n")
+    str = str:gsub("([^%w %-%_%.%~])", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end)
+    return (str:gsub(" ", "+"))
+end
+
+local function toList(tbl)
+    if type(AsList) == "function" then return AsList(tbl) end
+    return tbl
+end
+
 local function shrinkURL(url)
-    return (url:gsub("^https?://novelight%.net", ""))
+    if not url then return "" end
+    return (tostring(url):gsub("^https?://[^/]+", ""))
 end
 
 local function expandURL(url)
+    if not url or url == "" then return "" end
+    url = tostring(url)
+    if url:sub(1, 4) == "http" then return url end
+    if url:sub(1, 2) == "//" then return "https:" .. url end
+    if url:sub(1, 1) ~= "/" then url = "/" .. url end
     return baseURL .. url
 end
 
-local function absolute(src)
-    if src:sub(1, 1) == "/" then return baseURL .. src end
-    return src
+local function isValidCover(url)
+    if not url or url == "" then return false end
+    local lower = tostring(url):lower()
+    if lower:find("data:image", 1, true) == 1 then return false end
+    if lower:find("favicon") or lower:find("placeholder") then return false end
+    return true
+end
+
+local function pickCover(container)
+    if not container then return "" end
+    local imgs = container:select("img")
+    for i = 0, imgs:size() - 1 do
+        local img = imgs:get(i)
+        local srcset = img:attr("srcset")
+        local candidates = {
+            img:attr("data-src"),
+            img:attr("data-lazy-src"),
+            (srcset and srcset ~= "") and srcset:match("([^,%s]+)") or "",
+            img:attr("src")
+        }
+        for _, c in ipairs(candidates) do
+            local url = expandURL(trim(c))
+            if isValidCover(url) then return url end
+        end
+    end
+    return ""
+end
+
+local function escapeHtml(s)
+    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
 local function ajaxHeaders(referer)
@@ -50,135 +102,184 @@ local function fetchFragment(ajax, referer, keys)
 end
 
 local function parseListing(doc)
-    return map(doc:select(".manga-grid-list a.item"), function(a)
-        local img = a:selectFirst("img")
-        local title = a:selectFirst(".title")
-        return Novel {
-            title = title and title:text() or a:attr("title"),
-            link = shrinkURL(a:attr("href")),
-            imageURL = img and absolute(img:attr("src")) or ""
-        }
-    end)
+    local novels = {}
+    local seen = {}
+    if not doc then return toList(novels) end
+
+    local nodes = doc:select(".manga-grid-list a.item")
+    for i = 0, nodes:size() - 1 do
+        local a = nodes:get(i)
+        local href = trim(a:attr("href"))
+        local key = shrinkURL(href):gsub("/+$", "")
+        if key ~= "" and key:find("/book/", 1, true) and not seen[key] then
+            local titleEl = a:selectFirst(".title")
+            local title = trim(titleEl and titleEl:text() or a:attr("title"))
+            if title ~= "" then
+                seen[key] = true
+                table.insert(novels, Novel {
+                    title = title,
+                    link = key,
+                    imageURL = pickCover(a)
+                })
+            end
+        end
+    end
+    return toList(novels)
 end
 
-local ORDERINGS = { [1] = "", [2] = "-count_chapters", [3] = "-time_update", [4] = "-rating" }
-local ORDER_KEY = 100
+local FILTER_ORDER = 2
+local ORDER_NAMES = { "Default", "Chapters", "Updated", "Rating" }
+local ORDER_VALS = { "", "-count_chapters", "-time_update", "-rating" }
 
-local function escapeHtml(s)
-    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+local function catalogURL(page, query, orderIdx)
+    local params = {}
+    if query and query ~= "" then
+        table.insert(params, "search=" .. urlEncode(query))
+    end
+    local order = ORDER_VALS[(orderIdx or 0) + 1]
+    if order and order ~= "" then
+        table.insert(params, "ordering=" .. order)
+    end
+    table.insert(params, "page=" .. (page or 1))
+    return baseURL .. "/catalog/?" .. table.concat(params, "&")
+end
+
+local function getCatalog(data)
+    local page = (data and data[PAGE]) or 1
+    local orderIdx = (data and data[FILTER_ORDER]) or 0
+    return parseListing(GETDocument(catalogURL(page, nil, orderIdx)))
+end
+
+local function getUpdated(data)
+    local page = (data and data[PAGE]) or 1
+    return parseListing(GETDocument(catalogURL(page, nil, 2)))
+end
+
+local function getTopRated(data)
+    local page = (data and data[PAGE]) or 1
+    return parseListing(GETDocument(catalogURL(page, nil, 3)))
+end
+
+local function search(data)
+    local page = (data and data[PAGE]) or 1
+    local query = trim((data and data[QUERY]) or "")
+    local orderIdx = (data and data[FILTER_ORDER]) or 0
+    return parseListing(GETDocument(catalogURL(page, query, orderIdx)))
+end
+
+local function parseNovel(novelURL, loadChapters)
+    local url = expandURL(novelURL)
+    local doc = GETDocument(url)
+
+    local h1 = doc:selectFirst("header.header-manga h1, h1")
+    local info = NovelInfo()
+    info:setTitle(trim(h1 and h1:text() or "Unknown Title"))
+
+    local cover = pickCover(doc:selectFirst("div.second-information div.poster"))
+    if cover == "" then cover = pickCover(doc) end
+    if cover ~= "" then info:setImageURL(cover) end
+
+    local synopsis = doc:selectFirst("div#information section.text-info")
+    if synopsis then info:setDescription(trim(synopsis:text())) end
+
+    info:setGenres(toList(map(doc:select("div#information section.tags a[href^='/catalog/?tags=']"),
+        function(a) return trim(a:text()) end)))
+    info:setAuthors(toList(map(doc:select(".mini-info a[href^='/character/'] div.info"),
+        function(a) return trim(a:text()) end)))
+
+    if loadChapters then
+        local scripts = table.concat(map(doc:select("body > script"),
+            function(e) return tostring(e:data() ~= "" and e:data() or e:html()) end), "\n")
+        local bookId = scripts:match('BOOK_ID%s*=%s*["\']?(%d+)')
+        local csrf = scripts:match('CSRF_TOKEN%s*=%s*["\']([%w%-_]+)["\']')
+        if not bookId or not csrf then error("Could not read BOOK_ID/CSRF token") end
+
+        local pages = map(doc:select("select#select-pagination-chapter > option"),
+            function(o) return o:attr("value") end)
+
+        local chapters = {}
+        local seen = {}
+        for i = #pages, 1, -1 do
+            local ajax = baseURL .. "/book/ajax/chapter-pagination?csrfmiddlewaretoken=" .. csrf
+                .. "&book_id=" .. bookId .. "&page=" .. pages[i]
+            local frag = fetchFragment(ajax, url, { "html", "content", "data" })
+            local links = frag:select("a[href^='/book/chapter/']")
+            for j = links:size() - 1, 0, -1 do
+                local a = links:get(j)
+                local key = shrinkURL(a:attr("href"))
+                if key ~= "" and not seen[key] and not a:selectFirst(".chapter-info .cost") then
+                    seen[key] = true
+                    local t = a:selectFirst(".title")
+                    local chTitle = trim(t and t:text() or a:text())
+                    table.insert(chapters, NovelChapter {
+                        order = #chapters + 1,
+                        title = chTitle ~= "" and chTitle or ("Chapter " .. (#chapters + 1)),
+                        link = key
+                    })
+                end
+            end
+        end
+        info:setChapters(toList(chapters))
+    end
+
+    return info
+end
+
+local function getPassage(chapterURL)
+    local url = expandURL(chapterURL)
+    local ajax = url:gsub("/chapter", "/ajax/read-chapter", 1)
+    local frag = fetchFragment(ajax, url, { "content", "html", "data" })
+    local content = frag:selectFirst(".chapter-text") or frag:selectFirst("body")
+    if not content then return "Chapter content not found." end
+
+    content:select("script, style, noscript, iframe, svg, button, form, input, div.advertisment, .ads"):remove()
+
+    local gap = string.rep("<br>", BLANK_LINES)
+    local out = {}
+
+    local ps = content:select("p")
+    if ps:size() > 0 then
+        for i = 0, ps:size() - 1 do
+            local text = trim(ps:get(i):text())
+            if text ~= "" then
+                out[#out + 1] = "<p>" .. escapeHtml(text) .. "</p>" .. gap
+            end
+        end
+    else
+        local h = content:html():gsub("%s*<br%s*/?>%s*", "\n")
+        for line in h:gmatch("[^\n]+") do
+            if trim(line) ~= "" then
+                out[#out + 1] = "<p>" .. line .. "</p>" .. gap
+            end
+        end
+    end
+
+    return pageOfElem(Document("<div>" .. table.concat(out) .. "</div>"), true)
 end
 
 return {
     id = 420951,
     name = "Novelight",
     baseURL = baseURL,
-    imageURL = "https://novelight.net/static/img/logo.png",
+    imageURL = baseURL .. "/static/img/logo.png",
     hasSearch = true,
+    isSearchIncrementing = true,
     chapterType = ChapterType.HTML,
     startIndex = 1,
 
     listings = {
-        Listing("Catalog", true, function(data)
-            local url = baseURL .. "/catalog/?page=" .. data[PAGE]
-            local order = ORDERINGS[data[ORDER_KEY] or 1]
-            if order and order ~= "" then url = url .. "&ordering=" .. order end
-            return parseListing(GETDocument(url))
-        end)
+        Listing("Catalog", true, getCatalog),
+        Listing("Recently Updated", true, getUpdated),
+        Listing("Top Rated", true, getTopRated)
     },
 
     searchFilters = {
-        DropdownFilter(ORDER_KEY, "Order by", { "Default", "Chapters", "Updated", "Rating" })
+        DropdownFilter(FILTER_ORDER, "Order by", ORDER_NAMES)
     },
 
-    search = function(data)
-        local url = baseURL .. "/catalog/?search=" .. Encode(data[QUERY]) .. "&page=" .. data[PAGE]
-        return parseListing(GETDocument(url))
-    end,
-
+    search = search,
+    parseNovel = parseNovel,
+    getPassage = getPassage,
     shrinkURL = shrinkURL,
-    expandURL = expandURL,
-
-    parseNovel = function(novelURL, loadChapters)
-        local url = expandURL(novelURL)
-        local doc = GETDocument(url)
-
-        local info = NovelInfo()
-        info:setTitle(doc:selectFirst("header.header-manga h1"):text())
-
-        local cover = doc:selectFirst("div.second-information div.poster img")
-        if cover then info:setImageURL(absolute(cover:attr("src"))) end
-
-        local synopsis = doc:selectFirst("div#information section.text-info")
-        if synopsis then info:setDescription(synopsis:text()) end
-
-        info:setGenres(map(doc:select("div#information section.tags a[href^='/catalog/?tags=']"),
-            function(a) return a:text() end))
-        info:setAuthors(map(doc:select(".mini-info a[href^='/character/'] div.info"),
-            function(a) return a:text() end))
-
-        if loadChapters then
-            local scripts = table.concat(map(doc:select("body > script"),
-                function(e) return tostring(e:data() ~= "" and e:data() or e:html()) end), "\n")
-            local bookId = scripts:match('BOOK_ID%s*=%s*["\']?(%d+)')
-            local csrf = scripts:match('CSRF_TOKEN%s*=%s*["\']([%w%-_]+)["\']')
-            if not bookId or not csrf then error("Could not read BOOK_ID/CSRF token") end
-
-            local pages = map(doc:select("select#select-pagination-chapter > option"),
-                function(o) return o:attr("value") end)
-
-            local chapters = {}
-            local order = 0
-            for i = #pages, 1, -1 do
-                local ajax = baseURL .. "/book/ajax/chapter-pagination?csrfmiddlewaretoken=" .. csrf
-                    .. "&book_id=" .. bookId .. "&page=" .. pages[i]
-                local frag = fetchFragment(ajax, url, { "html", "content", "data" })
-                local links = frag:select("a[href^='/book/chapter/']")
-                for j = links:size() - 1, 0, -1 do
-                    local a = links:get(j)
-                    if not a:selectFirst(".chapter-info .cost") then
-                        local t = a:selectFirst(".title")
-                        order = order + 1
-                        chapters[#chapters + 1] = NovelChapter {
-                            order = order,
-                            title = t and t:text() or ("Chapter " .. order),
-                            link = shrinkURL(a:attr("href"))
-                        }
-                    end
-                end
-            end
-            info:setChapters(AsList(chapters))
-        end
-
-        return info
-    end,
-
-    getPassage = function(chapterURL)
-        local url = expandURL(chapterURL)
-        local ajax = url:gsub("/chapter", "/ajax/read-chapter", 1)
-        local frag = fetchFragment(ajax, url, { "content", "html", "data" })
-        local content = frag:selectFirst(".chapter-text") or frag:selectFirst("body")
-        content:select("div.advertisment"):remove()
-
-        local gap = string.rep("<br>", BLANK_LINES)
-        local out = {}
-
-        local ps = content:select("p")
-        if ps:size() > 0 then
-            for i = 0, ps:size() - 1 do
-                local text = ps:get(i):text()
-                if text:gsub("%s", "") ~= "" then
-                    out[#out + 1] = "<p>" .. escapeHtml(text) .. "</p>" .. gap
-                end
-            end
-        else
-            local h = content:html():gsub("%s*<br%s*/?>%s*", "\n")
-            for line in h:gmatch("[^\n]+") do
-                if line:gsub("%s", "") ~= "" then
-                    out[#out + 1] = "<p>" .. line .. "</p>" .. gap
-                end
-            end
-        end
-
-        return pageOfElem(Document("<div>" .. table.concat(out) .. "</div>"), true)
-    end,
+    expandURL = expandURL
 }
