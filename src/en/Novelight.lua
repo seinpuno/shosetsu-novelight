@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.0.4","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.0.5","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -60,6 +60,8 @@ end
 
 local ORDERINGS = { [1] = "", [2] = "-count_chapters", [3] = "-time_update", [4] = "-rating" }
 local ORDER_KEY = 100
+
+local PARA_STYLE = "margin:0 0 2.6em 0;line-height:2.4;"
 
 return {
     id = 420951,
@@ -158,7 +160,7 @@ return {
                 if p:text():gsub("%s", "") == "" then
                     p:remove()
                 else
-                    p:attr("style", "margin:0 0 1.8em 0;line-height:2.0;")
+                    p:attr("style", PARA_STYLE)
                 end
             end
             content = Document(tostring(content))
@@ -167,7 +169,7 @@ return {
             local out = {}
             for line in h:gmatch("[^\n]+") do
                 if line:gsub("%s", "") ~= "" then
-                    out[#out + 1] = '<p style="margin:0 0 1.8em 0;line-height:2.0;">' .. line .. "</p>"
+                    out[#out + 1] = '<p style="' .. PARA_STYLE .. '">' .. line .. "</p>"
                 end
             end
             content = Document("<div>" .. table.concat(out) .. "</div>")
