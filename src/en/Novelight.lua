@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.0.1","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.0.3","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -27,16 +27,23 @@ end
 
 local function fetchFragment(ajax, referer, keys)
     local body = Request(GET(ajax, ajaxHeaders(referer))):body():string()
+    local html = body
     local ok, data = pcall(json.decode, body)
     if ok and type(data) == "table" then
+        html = nil
         for _, k in ipairs(keys) do
-            if type(data[k]) == "string" then return Document(data[k]) end
+            if type(data[k]) == "string" then html = data[k]; break end
         end
-        for _, v in pairs(data) do
-            if type(v) == "string" and v:find("<") then return Document(v) end
+        if not html then
+            for _, v in pairs(data) do
+                if type(v) == "string" and v:find("<", 1, true) then html = v; break end
+            end
         end
     end
-    return Document(body)
+    if not html or not html:find("<", 1, true) then
+        error("Novelight: unexpected ajax response from " .. ajax:sub(1, 80) .. " :: " .. body:sub(1, 300))
+    end
+    return Document(html)
 end
 
 local function parseListing(doc)
@@ -104,7 +111,7 @@ return {
 
         if loadChapters then
             local scripts = table.concat(map(doc:select("body > script"),
-                function(e) return e:html() end), "\n")
+                function(e) return tostring(e:data() ~= "" and e:data() or e:html()) end), "\n")
             local bookId = scripts:match('BOOK_ID%s*=%s*["\']?(%d+)')
             local csrf = scripts:match('CSRF_TOKEN%s*=%s*["\']([%w%-_]+)["\']')
             if not bookId or not csrf then error("Could not read BOOK_ID/CSRF token") end
@@ -144,6 +151,27 @@ return {
         local frag = fetchFragment(ajax, url, { "content", "html", "data" })
         local content = frag:selectFirst(".chapter-text") or frag:selectFirst("body")
         content:select("div.advertisment"):remove()
+        local ps = content:select("p")
+        if ps:size() > 0 then
+            for i = 0, ps:size() - 1 do
+                local p = ps:get(i)
+                if p:text():gsub("%s", "") == "" then
+                    p:remove()
+                else
+                    p:attr("style", "margin:0 0 1.1em 0;line-height:1.6;")
+                end
+            end
+            content = Document(tostring(content))
+        else
+            local h = content:html():gsub("%s*<br%s*/?>%s*", "\n")
+            local out = {}
+            for line in h:gmatch("[^\n]+") do
+                if line:gsub("%s", "") ~= "" then
+                    out[#out + 1] = '<p style="margin:0 0 1.1em 0;line-height:1.6;">' .. line .. "</p>"
+                end
+            end
+            content = Document("<div>" .. table.concat(out) .. "</div>")
+        end
         return pageOfElem(content, true)
     end,
 }

@@ -7,9 +7,9 @@
       "fileName": "Novelight",
       "imageURL": "https://novelight.net/static/img/logo.png",
       "lang": "en",
-      "ver": "1.0.1",
+      "ver": "1.0.3",
       "libVer": "1.0.0",
-      "md5": "3df414e21d6777a3efce6e4583f8179a",
+      "md5": "599b0918ce4dc0b1382792ebded01c33",
       "type": "LuaScript"
     }
   ],
