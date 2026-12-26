@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.2.0","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.2.0","libVer":"1.0.0","author":"slimeypuno","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
