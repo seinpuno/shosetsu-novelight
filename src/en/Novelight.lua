@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.0.3","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.0.4","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -158,7 +158,7 @@ return {
                 if p:text():gsub("%s", "") == "" then
                     p:remove()
                 else
-                    p:attr("style", "margin:0 0 1.1em 0;line-height:1.6;")
+                    p:attr("style", "margin:0 0 1.8em 0;line-height:2.0;")
                 end
             end
             content = Document(tostring(content))
@@ -167,7 +167,7 @@ return {
             local out = {}
             for line in h:gmatch("[^\n]+") do
                 if line:gsub("%s", "") ~= "" then
-                    out[#out + 1] = '<p style="margin:0 0 1.1em 0;line-height:1.6;">' .. line .. "</p>"
+                    out[#out + 1] = '<p style="margin:0 0 1.8em 0;line-height:2.0;">' .. line .. "</p>"
                 end
             end
             content = Document("<div>" .. table.concat(out) .. "</div>")
