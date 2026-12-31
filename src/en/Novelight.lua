@@ -1,4 +1,4 @@
--- {"id":420951,"ver":"1.2.1","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
+-- {"id":420951,"ver":"1.2.2","libVer":"1.0.0","author":"Kirs Luwins","dep":["dkjson>=1.0.1"]}
 
 local json = Require("dkjson")
 
@@ -193,26 +193,38 @@ local function parseNovel(novelURL, loadChapters)
 
         local chapters = {}
         local seen = {}
+
+        -- Iterate through chapter pagination in reverse order (oldest → newest)
         for i = #pages, 1, -1 do
             local ajax = baseURL .. "/book/ajax/chapter-pagination?csrfmiddlewaretoken=" .. csrf
                 .. "&book_id=" .. bookId .. "&page=" .. pages[i]
-            local frag = fetchFragment(ajax, url, { "html", "content", "data" })
-            local links = frag:select("a[href^='/book/chapter/']")
-            for j = links:size() - 1, 0, -1 do
-                local a = links:get(j)
-                local key = shrinkURL(a:attr("href"))
-                if key ~= "" and not seen[key] and not a:selectFirst(".chapter-info .cost") then
-                    seen[key] = true
-                    local t = a:selectFirst(".title")
-                    local chTitle = trim(t and t:text() or a:text())
-                    table.insert(chapters, NovelChapter {
-                        order = #chapters + 1,
-                        title = chTitle ~= "" and chTitle or ("Chapter " .. (#chapters + 1)),
-                        link = key
-                    })
+
+            -- ROBUSTNESS: wrap each page fetch in pcall so a single failing
+            -- page (e.g. one containing locked/paid chapters) doesn't abort
+            -- the entire chapter list. Free chapters on other pages are still
+            -- collected.
+            local ok, frag = pcall(fetchFragment, ajax, url, { "html", "content", "data" })
+            if ok and frag then
+                local links = frag:select("a[href^='/book/chapter/']")
+                for j = links:size() - 1, 0, -1 do
+                    local a = links:get(j)
+                    local key = shrinkURL(a:attr("href"))
+                    -- Only add free chapters: paid chapters carry a .cost
+                    -- badge inside .chapter-info and cannot be unlocked client-side.
+                    if key ~= "" and not seen[key] and not a:selectFirst(".chapter-info .cost") then
+                        seen[key] = true
+                        local t = a:selectFirst(".title")
+                        local chTitle = trim(t and t:text() or a:text())
+                        table.insert(chapters, NovelChapter {
+                            order = #chapters + 1,
+                            title = chTitle ~= "" and chTitle or ("Chapter " .. (#chapters + 1)),
+                            link = key
+                        })
+                    end
                 end
             end
         end
+
         info:setChapters(toList(chapters))
     end
 
